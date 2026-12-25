@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>BeaconSRE — Operations Console</title>
+<meta name="description" content="Unified observability and incident response console for BeaconSRE." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0f0e'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%2334d399'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2334d399' stroke-opacity='.5' stroke-width='2'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7"/><circle class="ring" cx="16" cy="16" r="10"/><circle class="core" cx="16" cy="16" r="5"/></svg>
+    <div>
+      <h1>BeaconSRE</h1>
+      <p>Operations Console</p>
+    </div>
+  </div>
+
+  <div class="topbar-right">
+    <span id="dataMode" class="mode-badge mode-sim" title="Simulation runs locally in your browser when the live stack is not reachable through the console proxy.">
+      <span class="mode-dot"></span><span id="dataModeText">Simulated demo data</span>
+    </span>
+    <div class="clockbox">
+      <span id="clock" class="clock">--:--:--</span>
+      <span id="datestamp" class="datestamp"></span>
+    </div>
+    <nav class="tool-links" aria-label="Observability tools">
+      <a href="http://localhost:3000" target="_blank" rel="noopener">Grafana</a>
+      <a href="http://localhost:9090" target="_blank" rel="noopener">Prometheus</a>
+      <a href="http://localhost:9093" target="_blank" rel="noopener">Alertmanager</a>
+      <a href="http://localhost:8082/nagios" target="_blank" rel="noopener">Nagios</a>
+    </nav>
+  </div>
+</header>
+
+<section class="health-strip" aria-label="Overall health">
+  <div class="overall">
+    <span id="overallDot" class="status-dot ok"></span>
+    <div>
+      <strong id="overallTitle">All systems operational</strong>
+      <span id="overallSub">Prometheus · Alertmanager · Nagios checks nominal</span>
+    </div>
+  </div>
+  <div class="strip-stats">
+    <div class="strip-stat"><span class="label">Services up</span><strong id="statServices">—</strong></div>
+    <div class="strip-stat"><span class="label">Firing alerts</span><strong id="statFiring">0</strong></div>
+    <div class="strip-stat"><span class="label">Page severity</span><strong id="statPage" class="text-page">0</strong></div>
+    <div class="strip-stat"><span class="label">Error budget burn</span><strong id="statBurn">—</strong></div>
+  </div>
+  <div class="demo-controls">
+    <button id="simulateBtn" class="btn btn-danger" type="button">Simulate incident</button>
+    <button id="resolveBtn" class="btn btn-ghost" type="button" disabled>Resolve incident</button>
+  </div>
+</section>
+
+<main class="layout">
+  <!-- Left column: services -->
+  <section class="panel" aria-labelledby="servicesHeading">
+    <div class="panel-head">
+      <h2 id="servicesHeading">Services &amp; hosts</h2>
+      <span class="panel-sub">RED for apps · USE for hosts</span>
+    </div>
+    <div id="serviceGrid" class="service-grid"></div>
+
+    <div class="subhead">
+      <h3>Nagios host / service checks</h3>
+      <span class="panel-sub">classic liveness, mirrors Prometheus thresholds</span>
+    </div>
+    <div id="nagiosList" class="nagios-list"></div>
+  </section>
+
+  <!-- Middle column: alerts -->
+  <section class="panel" aria-labelledby="alertsHeading">
+    <div class="panel-head">
+      <h2 id="alertsHeading">Active alerts</h2>
+      <span id="alertCount" class="count-pill">0</span>
+    </div>
+
+    <div class="filter-row" role="group" aria-label="Filter alerts by severity">
+      <button class="chip active" data-filter="all" type="button">All</button>
+      <button class="chip" data-filter="page" type="button"><span class="sev-dot page"></span>Page</button>
+      <button class="chip" data-filter="ticket" type="button"><span class="sev-dot ticket"></span>Ticket</button>
+      <button class="chip" data-filter="acked" type="button">Acknowledged</button>
+      <input id="alertSearch" class="search" type="search" placeholder="Search alerts, services, owners…" aria-label="Search alerts" />
+    </div>
+
+    <div id="alertList" class="alert-list" aria-live="polite"></div>
+    <p id="alertEmpty" class="empty-state" hidden>No alerts match this filter. Enjoy the quiet.</p>
+  </section>
+
+  <!-- Right column: metrics + timeline -->
+  <div class="right-col">
+    <section class="panel" aria-labelledby="metricsHeading">
+      <div class="panel-head">
+        <h2 id="metricsHeading">Live metrics</h2>
+        <span class="panel-sub" id="metricsServiceLabel">payments-api</span>
+      </div>
+      <div class="metric-readouts">
+        <div><span class="label">Error ratio</span><strong id="mErr">0.12%</strong></div>
+        <div><span class="label">p95 latency</span><strong id="mLat">84 ms</strong></div>
+        <div><span class="label">Requests /s</span><strong id="mRps">—</strong></div>
+        <div><span class="label">CPU</span><strong id="mCpu">—</strong></div>
+      </div>
+      <canvas id="metricChart" height="120" aria-label="Error ratio and latency chart"></canvas>
+      <div class="chart-legend">
+        <span><i class="legend-swatch err"></i>Error ratio %</span>
+        <span><i class="legend-swatch lat"></i>p95 latency (scaled)</span>
+      </div>
+    </section>
+
+    <section class="panel grow" aria-labelledby="timelineHeading">
+      <div class="panel-head">
+        <h2 id="timelineHeading">Incident timeline</h2>
+        <button id="clearTimeline" class="btn btn-tiny btn-ghost" type="button">Clear</button>
+      </div>
+      <ol id="timeline" class="timeline"></ol>
+    </section>
+  </div>
+</main>
+
+<footer class="footer">
+  <span>BeaconSRE lab — metrics via Prometheus &amp; OpenTelemetry, logs via Vector/Loki, liveness via Nagios.</span>
+  <span id="footerProbe">Probing live stack through the console proxy…</span>
+</footer>
+
+<!-- Runbook drawer -->
+<div id="drawerBackdrop" class="backdrop" hidden></div>
+<aside id="runbookDrawer" class="drawer" aria-label="Alert details and runbook" aria-hidden="true">
+  <div class="drawer-head">
+    <div>
+      <span id="drawerSeverity" class="sev-badge ticket">ticket</span>
+      <h2 id="drawerTitle">Alert</h2>
+      <p id="drawerMeta" class="drawer-meta"></p>
+    </div>
+    <button id="drawerClose" class="btn btn-ghost btn-tiny" type="button" aria-label="Close drawer">Close</button>
+  </div>
+  <div class="drawer-body">
+    <h3>Description</h3>
+    <p id="drawerSummary"></p>
+    <div class="drawer-actions">
+      <button id="drawerAck" class="btn btn-primary" type="button">Acknowledge</button>
+      <a id="drawerGrafana" class="btn btn-ghost" href="http://localhost:3000" target="_blank" rel="noopener">Open Grafana</a>
+      <a id="drawerRunbookLink" class="btn btn-ghost" href="#" target="_blank" rel="noopener">Runbook in repo</a>
+    </div>
+    <h3>Runbook</h3>
+    <div id="drawerRunbook" class="runbook-body"></div>
+    <h3>Labels</h3>
+    <dl id="drawerLabels" class="label-list"></dl>
+  </div>
+</aside>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
