@@ -1,0 +1,113 @@
+# BeaconSRE — OpenTelemetry Collector
+#
+# One agent per host. Receives OTLP from apps, enriches with host/process
+# detectors, and fans out:
+#   metrics -> Prometheus (remote_write, avoids a second scrape tier)
+#   traces  -> storage backend of your choice (Tempo/Jaeger via OTLP)
+#   logs    -> Loki via the Loki exporter (Vector handles bulk log shipping)
+#
+# Tune batch sizes to your host — the defaults below are conservative on
+# purpose so a small VM doesn't get hammered on startup.
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+  # Lets the collector see itself — if the collector dies first, you'd want
+  # to know before everything else goes dark.
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: otel-collector
+          scrape_interval: 30s
+          static_configs:
+            - targets: ["localhost:8888"]
+
+  hostmetrics:
+    collection_interval: 15s
+    scrapers:
+      cpu:
+        enabled: true
+      memory:
+        enabled: true
+      disk:
+        enabled: true
+      load:
+        enabled: true
+      network:
+        enabled: true
+      processes:
+        enabled: true
+
+processors:
+  batch:
+    timeout: 10s
+    send_batch_size: 1024
+    send_batch_max_size: 2048
+
+  # Tag everything with host identity + deploy metadata up front so
+  # Prometheus, Loki and the trace backend all see the same labels.
+  resource:
+    attributes:
+      - key: environment
+        value: production
+        action: upsert
+      - key: team
+        value: platform-sre
+        action: upsert
+      - key: host.name
+        from_attribute: host.name
+        action: insert
+
+  # Drop the noisiest health-check spans before they cost you ingestion.
+  filtering:
+    traces:
+      span:
+        - 'name == "GET /healthz" or name == "GET /readyz"'
+
+exporters:
+  prometheusremotewrite:
+    endpoint: http://prometheus:9090/api/v1/write
+    namespace: beacon
+
+  otlp:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+
+  loki:
+    endpoint:
+      url: http://loki:3100/loki/api/v1/push
+    labels:
+      resource:
+        service.name: ""
+        environment: ""
+        team: ""
+
+  debug:
+    verbosity: basic
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [filtering, resource, batch]
+      exporters: [otlp]
+
+    metrics:
+      receivers: [otlp, hostmetrics, prometheus]
+      processors: [resource, batch]
+      exporters: [prometheusremotewrite]
+
+    logs:
+      receivers: [otlp]
+      processors: [resource, batch]
+      exporters: [loki]
+
+  telemetry:
+    metrics:
+      address: 0.0.0.0:8888

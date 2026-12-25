@@ -1,0 +1,50 @@
+# BeaconSRE — Vector log shipping
+#
+# Reads container logs (Docker journald /var/lib/docker) and syslog,
+# parses them into structured fields, and ships to Loki.
+# Keep the parse step defensive: a malformed line should fall back to
+# raw JSON-ish output, not be dropped — lost logs hide incidents.
+
+data_dir = "/var/lib/vector"
+
+[sources.docker]
+type = "docker_logs"
+
+[sources.syslog]
+type = "socket"
+address = "0.0.0.0:514"
+mode = "tcp"
+encoding.codec = "text"
+
+[transforms.parse]
+type = "remap"
+inputs = ["docker", "syslog"]
+source = '''
+parsed, err = parse_json(.message)
+if err != null {
+  # Common shapes: "2026-01-01T10:00:00Z INFO service started ..."
+  ts, terr = parse_timestamp!(.message, format: "%+") 
+  if terr == null { .timestamp = ts }
+  .raw_message = .message
+} else {
+  . = parsed
+}
+.level = downcase!(string!(.level ?? .severity ?? "info"))
+.service = string!(.service ?? .container_name ?? "unknown")
+.host = string!(.host ?? get_env_var("HOSTNAME") ?? "unknown")
+'''
+
+[sinks.loki]
+type = "loki"
+inputs = ["parse"]
+endpoint = "http://loki:3100"
+encoding.codec = "json"
+
+[sinks.loki.labels]
+service = '{{ service }}'
+level = '{{ level }}'
+host = '{{ host }}'
+environment = "production"
+
+[sinks.loki.healthcheck.enabled]
+enabled = true
