@@ -1,0 +1,130 @@
+groups:
+  - name: slo-burn-rate
+    rules:
+      # Fast burn: 2% of monthly error budget gone in ~1h -> page.
+      - alert: HighErrorRateBurnFast
+        expr: |
+          (
+            job:error_budget_burn_rate:ratio1h{service="payments-api", slo="availability"} > 14.4
+          )
+          or
+          (
+            sum(rate(http_requests_total{service="payments-api", status=~"5.."}[5m]))
+            /
+            sum(rate(http_requests_total{service="payments-api"}[5m]))
+            > 0.05
+          )
+        for: 2m
+        labels:
+          severity: page
+          service: payments-api
+          owner: payments
+          runbook: https://github.com/mahasubramanyam/beaconSRE/blob/main/runbooks/high-error-rate.md
+        annotations:
+          summary: "Fast burn on {{ $labels.service }} (5xx > 5%)"
+          description: "{{ $labels.service }} is burning error budget fast. Check recent deploy {{ $labels.deploy_sha }} and open the runbook."
+          dashboard: "https://localhost:3000/d/beaconsre-red/payments-api-red"
+
+      - alert: HighErrorRateBurnSlow
+        expr: |
+          job:error_budget_burn_rate:ratio6h{service="payments-api", slo="availability"} > 6
+        for: 15m
+        labels:
+          severity: ticket
+          service: payments-api
+          owner: payments
+          runbook: https://github.com/mahasubramanyam/beaconSRE/blob/main/runbooks/high-error-rate.md
+        annotations:
+          summary: "Slow burn on {{ $labels.service }}"
+          description: "Error budget burn is elevated over 6h. Likely a partial regression — correlate with deploy events and logs."
+
+      - alert: LatencySLOViolation
+        expr: |
+          histogram_quantile(0.95, sum by (le, service) (rate(http_request_duration_seconds_bucket{service="payments-api"}[5m]))) > 0.5
+        for: 5m
+        labels:
+          severity: ticket
+          service: payments-api
+          owner: payments
+        annotations:
+          summary: "p95 latency above SLO on {{ $labels.service }}"
+          description: "p95 is {{ $value }}s against a 500ms SLO. Check DB saturation and upstream latency."
+
+  - name: node-saturation
+    rules:
+      - alert: NodeCpuSaturation
+        expr: |
+          100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 90
+        for: 5m
+        labels:
+          severity: ticket
+          service: node
+          owner: platform-sre
+          runbook: https://github.com/mahasubramanyam/beaconSRE/blob/main/runbooks/node-saturation.md
+        annotations:
+          summary: "CPU saturation on {{ $labels.instance }}"
+          description: "{{ $labels.instance }} has averaged >90% CPU for 5m. See node-saturation runbook."
+
+      - alert: NodeMemoryPressure
+        expr: |
+          node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 5m
+        labels:
+          severity: page
+          service: node
+          owner: platform-sre
+          runbook: https://github.com/mahasubramanyam/beaconSRE/blob/main/runbooks/node-saturation.md
+        annotations:
+          summary: "Low available memory on {{ $labels.instance }}"
+          description: "Less than 10% memory available. OOM risk — check top consumers before the kernel decides for you."
+
+      - alert: DiskFillingUp
+        expr: |
+          node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"}
+          / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}
+          < 0.10
+        for: 10m
+        labels:
+          severity: page
+          service: node
+          owner: platform-sre
+          runbook: https://github.com/mahasubramanyam/beaconSRE/blob/main/runbooks/node-saturation.md
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} on {{ $labels.instance }} below 10% free"
+          description: "Rotate logs, clear stale images, or expand the volume. Do not wait for 0%."
+
+      - alert: TlsCertExpiringSoon
+        expr: |
+          probe_ssl_earliest_cert_expiry - time() < 14 * 24 * 3600
+        for: 1h
+        labels:
+          severity: ticket
+          service: external-tls
+          owner: platform-sre
+        annotations:
+          summary: "TLS cert for {{ $labels.instance }} expires in <14d"
+          description: "Renew now while it's still boring. Nagios TLS check watches the same target."
+
+  - name: liveness
+    rules:
+      - alert: InstanceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: page
+          service: "{{ $labels.job }}"
+          owner: platform-sre
+        annotations:
+          summary: "{{ $labels.instance }} ({{ $labels.job }}) is down"
+          description: "Scrape has failed for over a minute. Inhibition rules will silence child service alerts."
+
+      - alert: TargetMissing
+        expr: absent(up{job="app"})
+        for: 2m
+        labels:
+          severity: page
+          service: payments-api
+          owner: payments
+        annotations:
+          summary: "No payments-api targets reporting"
+          description: "Either the app is down everywhere or discovery broke. Both are page-worthy."

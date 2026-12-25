@@ -1,0 +1,48 @@
+# BeaconSRE — Alertmanager routing
+#
+# Philosophy: page on symptoms (burn rate, user-facing failures),
+# ticket on causes (CPU, disk). Push as much noise handling here as
+# possible so nobody builds alert fatigue from raw Prometheus output.
+
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: default-ticket
+  group_by: ["alertname", "service", "severity"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+  routes:
+    - match:
+        severity: page
+      receiver: pagerduty-sre
+      group_by: ["alertname", "service"]
+      repeat_interval: 1h
+
+    - match:
+        severity: ticket
+        service: payments-api
+      receiver: slack-payments
+      repeat_interval: 12h
+
+# When the node itself is down, silence every app alert on that node.
+# Otherwise one dead host pages you 40 times.
+inhibit_rules:
+  - source_match:
+      alertname: InstanceDown
+      job: node
+    target_match:
+      service: payments-api
+    equal: ["instance"]
+
+  - source_match:
+      alertname: NodeMemoryPressure
+    target_match_re:
+      alertname: ".*"
+
+  - source_match:
+      alertname: HighErrorRateBurnFast
+    target_match:
+      alertname: HighErrorRateBurnSlow
