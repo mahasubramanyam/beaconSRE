@@ -1,0 +1,59 @@
+{
+  "title": "BeaconSRE — Node USE",
+  "uid": "beaconsre-use",
+  "tags": ["beaconsre", "use", "node"],
+  "refresh": "10s",
+  "time": { "from": "now-1h", "to": "now" },
+  "description": "Utilization / Saturation / Errors per node resource. Mirrors the Nagios CPU/disk/load checks.",
+  "panels": [
+    {
+      "type": "stat",
+      "title": "CPU utilization %",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "100 - (avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100)", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "percent" } }
+    },
+    {
+      "type": "stat",
+      "title": "Memory available %",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes * 100", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "percent" } }
+    },
+    {
+      "type": "stat",
+      "title": "Root disk free %",
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "node_filesystem_avail_bytes{mountpoint=\"/\"} / node_filesystem_size_bytes{mountpoint=\"/\"} * 100", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "percent" } }
+    },
+    {
+      "type": "stat",
+      "title": "Load (1m)",
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "node_load1", "refId": "A" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "CPU by mode",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "targets": [{ "expr": "sum by (mode) (rate(node_cpu_seconds_total[2m]))", "legendFormat": "{{mode}}", "refId": "A" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Network throughput (bytes/s)",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "sum(rate(node_network_receive_bytes_total[2m]))", "legendFormat": "rx", "refId": "A" },
+        { "expr": "sum(rate(node_network_transmit_bytes_total[2m]))", "legendFormat": "tx", "refId": "B" }
+      ]
+    },
+    {
+      "type": "logs",
+      "title": "System log — errors on node",
+      "gridPos": { "x": 0, "y": 12, "w": 24, "h": 7 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [{ "expr": "{service=~\"kernel|syslog|systemd\"} | json | level=~\"error|warn\"", "refId": "A" }]
+    }
+  ]
+}

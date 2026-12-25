@@ -1,0 +1,60 @@
+{
+  "title": "BeaconSRE — payments-api RED",
+  "uid": "beaconsre-red",
+  "tags": ["beaconsre", "red", "payments-api"],
+  "refresh": "10s",
+  "time": { "from": "now-1h", "to": "now" },
+  "description": "Rate / Errors / Duration for payments-api. Logs and traces are linked from each panel.",
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Request rate (req/s)",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "sum(rate(http_requests_total{service=\"payments-api\"}[1m]))", "refId": "A" }]
+    },
+    {
+      "type": "stat",
+      "title": "Error ratio (5xx)",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "sum(rate(http_requests_total{service=\"payments-api\",status=~\"5..\"}[5m])) / sum(rate(http_requests_total{service=\"payments-api\"}[5m]))", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "percentunit" } }
+    },
+    {
+      "type": "stat",
+      "title": "p95 latency",
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{service=\"payments-api\"}[5m])) by (le))", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "type": "stat",
+      "title": "Burn rate (1h)",
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "job:error_budget_burn_rate:ratio1h{service=\"payments-api\",slo=\"availability\"}", "refId": "A" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Request rate by status",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "targets": [{ "expr": "sum by (status) (rate(http_requests_total{service=\"payments-api\"}[2m]))", "legendFormat": "{{status}}", "refId": "A" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Latency percentiles (p50 / p95 / p99)",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "histogram_quantile(0.50, sum by (le) (rate(http_request_duration_seconds_bucket{service=\"payments-api\"}[2m])))", "legendFormat": "p50", "refId": "A" },
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{service=\"payments-api\"}[2m])))", "legendFormat": "p95", "refId": "B" },
+        { "expr": "histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{service=\"payments-api\"}[2m])))", "legendFormat": "p99", "refId": "C" }
+      ]
+    },
+    {
+      "type": "logs",
+      "title": "Recent error logs — payments-api",
+      "description": "Loki logs for the service. Jump from a log line to its trace in Tempo.",
+      "gridPos": { "x": 0, "y": 12, "w": 24, "h": 7 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [{ "expr": "{service=\"payments-api\"} | json | level=~\"error|warn\"", "refId": "A" }]
+    }
+  ]
+}
