@@ -1,0 +1,26 @@
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+
+# Local env / secrets — never commit these
+.env
+*.local
+secrets/
+
+# Docker / runtime state
+data/
+*.log
+docker-compose.override.yml
+
+# Python (local helpers, runbook checks)
+__pycache__/
+*.pyc
+.venv/
+
+# Node (frontend tooling, if you add it later)
+node_modules/
+dist/
